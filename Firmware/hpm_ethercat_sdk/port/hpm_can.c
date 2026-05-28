@@ -156,13 +156,14 @@ hpm_stat_t hpm_can_get_default_config(mcan_config_t *config, bool enable_canfd)
 hpm_stat_t hpm_can_transmit(uint32_t channel, mcan_tx_frame_t *tx_frame)
 {
     can_info_t *info;
+    uint32_t fifo_index;
 
     if (channel >= ARRAY_SIZE(s_can_info)) {
         return status_invalid_argument;
     }
 
     info = &s_can_info[channel];
-    return mcan_transmit_blocking(info->can_base, tx_frame);
+    return mcan_transmit_via_txfifo_nonblocking(info->can_base, tx_frame, &fifo_index);
 }
 
 hpm_stat_t hpm_can_receive(uint32_t channel, mcan_rx_message_t *rx_msg)

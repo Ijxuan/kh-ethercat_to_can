@@ -140,8 +140,10 @@ V4.00 APPL 6: The main function was split in MainInit and MainLoop
 
 #include "digital_io.h"
 
-#include "eeprom.h"
-#undef SET_EEPROM_PTR
+#include "eeprom.h"
+
+#undef SET_EEPROM_PTR
+
 #define SET_EEPROM_PTR pEEPROM = aEepromData;
 
 

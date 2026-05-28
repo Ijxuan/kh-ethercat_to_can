@@ -12,12 +12,16 @@
 #include "hpm_can.h"
 #include "board.h"
 #include "digital_io.h"
+#include "user_config.h"
 
 /***********************************************************************************************************************
  *
  *  Definitions
  *
  **********************************************************************************************************************/
+
+#define ECAT_CANFD_ENABLED        ((ECAT_CAN_ENABLE_CANFD) != 0)
+#define ECAT_CAN_TX_DLC_MAX       (ECAT_CANFD_ENABLED ? 15U : ECAT_CAN_CLASSIC_MAX_DLC)
 
 typedef struct {
     volatile bool tx_active;      /* TX activity detected */
@@ -284,7 +288,7 @@ hpm_stat_t can_app_init_can0_receive(void)
     ext_id_filter.filter_id = 0;
     ext_id_filter.filter_mask = 0x1FFFFFFF;
 
-    hpm_can_get_default_config(&can_config, true);
+    hpm_can_get_default_config(&can_config, ECAT_CANFD_ENABLED);
 
     printf("CAN0 baudrate: %u bps\n", can_config.baudrate);
     printf("CAN0 FD mode: %s\n", can_config.enable_canfd ? "enabled" : "disabled");
@@ -478,7 +482,7 @@ hpm_stat_t can_app_init_can0_transmit(void)
 
     printf("Initializing CAN0 for transmit mode (TxCan0 -> CAN0)...\n");
 
-    hpm_can_get_default_config(&can_config, true);
+    hpm_can_get_default_config(&can_config, ECAT_CANFD_ENABLED);
 
     printf("CAN0 baudrate: %u bps\n", can_config.baudrate);
     printf("CAN0 FD mode: %s\n", can_config.enable_canfd ? "enabled" : "disabled");
@@ -502,7 +506,7 @@ hpm_stat_t can_app_init_can0_transmit(void)
     memset(&TxCan20x703C[0], 0, 15);  // Only clear first 15 bytes, TxCan2[15-29] used by CAN1
 
     printf("CAN0 initialized successfully for transmit mode\n");
-    printf("Ready to send TxCan0 data as CAN FD frames...\n");
+    printf("Ready to send TxCan0 data as CAN/CAN FD frames...\n");
     return status_success;
 }
 
@@ -536,8 +540,11 @@ void can_app_process_txcan_transmit(void)
 
     /* Extract DLC from TxCan0[4], limit to 15 (0x0F) */
     uint8_t dlc = TxCan00x7000[4];
-    if (dlc > 15) {
-        dlc = 15;
+    if (dlc > ECAT_CAN_TX_DLC_MAX) {
+        dlc = ECAT_CAN_TX_DLC_MAX;
+    }
+    if (dlc == 0U) {
+        return;
     }
 
     /* Determine if it's an extended frame (ID > 0x7FF) */
@@ -549,7 +556,7 @@ void can_app_process_txcan_transmit(void)
         tx_frame.use_ext_id = 0;
     }
     tx_frame.dlc = dlc;
-    tx_frame.canfd_frame = 1;
+    tx_frame.canfd_frame = ECAT_CANFD_ENABLED ? 1U : 0U;
     tx_frame.bitrate_switch = 0;
 
     /* Layout: [0-3]=ID, [4]=DLC, [5-29]=data (25 bytes) in TxCan0 */
@@ -558,14 +565,15 @@ void can_app_process_txcan_transmit(void)
     memcpy(&tx_frame.data_8[25], TxCan10x701E, 30);
     memcpy(&tx_frame.data_8[55], &TxCan20x703C[0], 15);
 
+    s_can_led_state[0].tx_active = true;
+    s_can_led_state[0].tx_last_tick = s_timer_tick;
+
     status = hpm_can_transmit(0, &tx_frame);
     if (status == status_success) {
-        s_can_led_state[0].tx_active = true;
-        s_can_led_state[0].tx_last_tick = s_timer_tick;
         last_error_status = 0;
     } else {
         if (status != last_error_status) {
-            printf("Failed to transmit CAN FD frame on CAN0, status: %d\n", status);
+            printf("Failed to queue CAN frame on CAN0, status: %d\n", status);
             last_error_status = status;
         }
     }
@@ -597,7 +605,7 @@ hpm_stat_t can_app_init_can1_receive(void)
     ext_id_filter.filter_id = 0;
     ext_id_filter.filter_mask = 0x1FFFFFFF;
 
-    hpm_can_get_default_config(&can_config, true);
+    hpm_can_get_default_config(&can_config, ECAT_CANFD_ENABLED);
 
     printf("CAN1 baudrate: %u bps\n", can_config.baudrate);
     printf("CAN1 FD mode: %s\n", can_config.enable_canfd ? "enabled" : "disabled");
@@ -713,7 +721,7 @@ hpm_stat_t can_app_init_can1_transmit(void)
 
     printf("Initializing CAN1 for transmit mode (TxCan4 -> CAN1)...\n");
 
-    hpm_can_get_default_config(&can_config, true);
+    hpm_can_get_default_config(&can_config, ECAT_CANFD_ENABLED);
 
     printf("CAN1 baudrate: %u bps\n", can_config.baudrate);
     printf("CAN1 FD mode: %s\n", can_config.enable_canfd ? "enabled" : "disabled");
@@ -737,7 +745,7 @@ hpm_stat_t can_app_init_can1_transmit(void)
     memset(&TxCan40x7078, 0, sizeof(TxCan40x7078));
 
     printf("CAN1 initialized successfully for transmit mode\n");
-    printf("Ready to send TxCan4 data as CAN FD frames...\n");
+    printf("Ready to send TxCan4 data as CAN/CAN FD frames...\n");
     return status_success;
 }
 
@@ -771,8 +779,11 @@ void can_app_process_txcan1_transmit(void)
 
     /* Extract DLC from TxCan2[19], limit to 15 (0x0F) */
     uint8_t dlc = TxCan20x703C[19];
-    if (dlc > 15) {
-        dlc = 15;
+    if (dlc > ECAT_CAN_TX_DLC_MAX) {
+        dlc = ECAT_CAN_TX_DLC_MAX;
+    }
+    if (dlc == 0U) {
+        return;
     }
 
     /* Determine if it's an extended frame (ID > 0x7FF) */
@@ -784,7 +795,7 @@ void can_app_process_txcan1_transmit(void)
         tx_frame.use_ext_id = 0;
     }
     tx_frame.dlc = dlc;
-    tx_frame.canfd_frame = 1;
+    tx_frame.canfd_frame = ECAT_CANFD_ENABLED ? 1U : 0U;
     tx_frame.bitrate_switch = 0;
 
     /* Layout: TxCan2[15-18]=ID, [19]=DLC, [20-29]=data (10 bytes), TxCan3 (30), TxCan4 (30) */
@@ -792,14 +803,15 @@ void can_app_process_txcan1_transmit(void)
     memcpy(&tx_frame.data_8[10], TxCan30x705A, 30);
     memcpy(&tx_frame.data_8[40], TxCan40x7078, 30);
 
+    s_can_led_state[1].tx_active = true;
+    s_can_led_state[1].tx_last_tick = s_timer_tick;
+
     status = hpm_can_transmit(1, &tx_frame);
     if (status == status_success) {
-        s_can_led_state[1].tx_active = true;
-        s_can_led_state[1].tx_last_tick = s_timer_tick;
         last_error_status = 0;
     } else {
         if (status != last_error_status) {
-            printf("Failed to transmit CAN FD frame on CAN1, status: %d\n", status);
+            printf("Failed to queue CAN frame on CAN1, status: %d\n", status);
             last_error_status = status;
         }
     }
@@ -831,7 +843,7 @@ hpm_stat_t can_app_init_can2_receive(void)
     ext_id_filter.filter_id = 0;
     ext_id_filter.filter_mask = 0x1FFFFFFF;
 
-    hpm_can_get_default_config(&can_config, true);
+    hpm_can_get_default_config(&can_config, ECAT_CANFD_ENABLED);
 
     printf("CAN2 baudrate: %u bps\n", can_config.baudrate);
     printf("CAN2 FD mode: %s\n", can_config.enable_canfd ? "enabled" : "disabled");
@@ -947,7 +959,7 @@ hpm_stat_t can_app_init_can2_transmit(void)
 
     printf("Initializing CAN2 for transmit mode (TxCan7 -> CAN2)...\n");
 
-    hpm_can_get_default_config(&can_config, true);
+    hpm_can_get_default_config(&can_config, ECAT_CANFD_ENABLED);
 
     printf("CAN2 baudrate: %u bps\n", can_config.baudrate);
     printf("CAN2 FD mode: %s\n", can_config.enable_canfd ? "enabled" : "disabled");
@@ -971,7 +983,7 @@ hpm_stat_t can_app_init_can2_transmit(void)
     memset(&TxCan70x70D2[0], 0, 15);  // Only clear first 15 bytes, TxCan7[15-29] used by CAN3
 
     printf("CAN2 initialized successfully for transmit mode\n");
-    printf("Ready to send TxCan7 data as CAN FD frames...\n");
+    printf("Ready to send TxCan7 data as CAN/CAN FD frames...\n");
     return status_success;
 }
 
@@ -1005,8 +1017,11 @@ void can_app_process_txcan2_transmit(void)
 
     /* Extract DLC from TxCan5[4], limit to 15 (0x0F) */
     uint8_t dlc = TxCan50x7096[4];
-    if (dlc > 15) {
-        dlc = 15;
+    if (dlc > ECAT_CAN_TX_DLC_MAX) {
+        dlc = ECAT_CAN_TX_DLC_MAX;
+    }
+    if (dlc == 0U) {
+        return;
     }
 
     /* Determine if it's an extended frame (ID > 0x7FF) */
@@ -1018,7 +1033,7 @@ void can_app_process_txcan2_transmit(void)
         tx_frame.use_ext_id = 0;
     }
     tx_frame.dlc = dlc;
-    tx_frame.canfd_frame = 1;
+    tx_frame.canfd_frame = ECAT_CANFD_ENABLED ? 1U : 0U;
     tx_frame.bitrate_switch = 0;
 
     /* Layout: TxCan5[0-3]=ID, [4]=DLC, [5-29]=data (25 bytes), TxCan6 (30), TxCan7[0-14] (15) */
@@ -1026,14 +1041,15 @@ void can_app_process_txcan2_transmit(void)
     memcpy(&tx_frame.data_8[25], TxCan60x70B4, 30);
     memcpy(&tx_frame.data_8[55], &TxCan70x70D2[0], 15);
 
+    s_can_led_state[2].tx_active = true;
+    s_can_led_state[2].tx_last_tick = s_timer_tick;
+
     status = hpm_can_transmit(2, &tx_frame);
     if (status == status_success) {
-        s_can_led_state[2].tx_active = true;
-        s_can_led_state[2].tx_last_tick = s_timer_tick;
         last_error_status = 0;
     } else {
         if (status != last_error_status) {
-            printf("Failed to transmit CAN FD frame on CAN2, status: %d\n", status);
+            printf("Failed to queue CAN frame on CAN2, status: %d\n", status);
             last_error_status = status;
         }
     }
@@ -1065,7 +1081,7 @@ hpm_stat_t can_app_init_can3_receive(void)
     ext_id_filter.filter_id = 0;
     ext_id_filter.filter_mask = 0x1FFFFFFF;
 
-    hpm_can_get_default_config(&can_config, true);
+    hpm_can_get_default_config(&can_config, ECAT_CANFD_ENABLED);
 
     printf("CAN3 baudrate: %u bps\n", can_config.baudrate);
     printf("CAN3 FD mode: %s\n", can_config.enable_canfd ? "enabled" : "disabled");
@@ -1181,7 +1197,7 @@ hpm_stat_t can_app_init_can3_transmit(void)
 
     printf("Initializing CAN3 for transmit mode (TxCan10 -> CAN3)...\n");
 
-    hpm_can_get_default_config(&can_config, true);
+    hpm_can_get_default_config(&can_config, ECAT_CANFD_ENABLED);
 
     printf("CAN3 baudrate: %u bps\n", can_config.baudrate);
     printf("CAN3 FD mode: %s\n", can_config.enable_canfd ? "enabled" : "disabled");
@@ -1238,8 +1254,11 @@ void can_app_process_txcan3_transmit(void)
 
     /* Extract DLC from TxCan7[19], limit to 15 (0x0F) */
     uint8_t dlc = TxCan70x70D2[19];
-    if (dlc > 15) {
-        dlc = 15;
+    if (dlc > ECAT_CAN_TX_DLC_MAX) {
+        dlc = ECAT_CAN_TX_DLC_MAX;
+    }
+    if (dlc == 0U) {
+        return;
     }
 
     /* Determine if it's an extended frame (ID > 0x7FF) */
@@ -1251,7 +1270,7 @@ void can_app_process_txcan3_transmit(void)
         tx_frame.use_ext_id = 0;
     }
     tx_frame.dlc = dlc;
-    tx_frame.canfd_frame = 1;
+    tx_frame.canfd_frame = ECAT_CANFD_ENABLED ? 1U : 0U;
     tx_frame.bitrate_switch = 0;
 
     /* Layout: TxCan7[15-18]=ID, [19]=DLC, [20-29]=data (10 bytes), TxCan8 (30), TxCan9 (30) */
@@ -1259,20 +1278,18 @@ void can_app_process_txcan3_transmit(void)
     memcpy(&tx_frame.data_8[10], TxCan80x70F0, 30);
     memcpy(&tx_frame.data_8[40], TxCan90x710E, 30);
 
+    s_can_led_state[3].tx_active = true;
+    s_can_led_state[3].tx_last_tick = s_timer_tick;
+
     status = hpm_can_transmit(3, &tx_frame);
     if (status == status_success) {
-        s_can_led_state[3].tx_active = true;
-        s_can_led_state[3].tx_last_tick = s_timer_tick;
         last_error_status = 0;
     } else {
         if (status != last_error_status) {
-            printf("Failed to transmit CAN FD frame on CAN3, status: %d\n", status);
+            printf("Failed to queue CAN frame on CAN3, status: %d\n", status);
             last_error_status = status;
         }
     }
 }
-
-
-
 
 

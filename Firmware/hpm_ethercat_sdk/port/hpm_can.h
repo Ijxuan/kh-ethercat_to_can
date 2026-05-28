@@ -49,7 +49,7 @@ hpm_stat_t hpm_can_deinit_channel(uint32_t channel);
 hpm_stat_t hpm_can_get_default_config(mcan_config_t *config, bool enable_canfd);
 
 /**
- * @brief Transmit a CAN message on specified channel
+ * @brief Queue a CAN message for transmission on specified channel (non-blocking)
  *
  * @param channel CAN channel index (0-3)
  * @param tx_frame Pointer to transmit frame structure
